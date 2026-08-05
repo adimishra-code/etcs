@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment files — NEVER commit real .env files
+.env
+.env.local
+.env.production
+.env.staging
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# YOLO weights & outputs (large binary files)
+yolo-service/weights/*.pt
+yolo-service/uploads/
+yolo-service/outputs/
+!yolo-service/outputs/.gitkeep
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Coverage
+coverage/

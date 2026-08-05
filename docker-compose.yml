@@ -1,0 +1,147 @@
+version: '3.9'
+
+# ─── Shared network ───────────────────────────────────────────────────────────
+networks:
+  etcs:
+    driver: bridge
+
+# ─── Named volumes ────────────────────────────────────────────────────────────
+volumes:
+  mongo_data:
+  redis_data:
+  yolo_weights:
+  yolo_outputs:
+
+# ─── Services ─────────────────────────────────────────────────────────────────
+services:
+
+  # ── MongoDB ────────────────────────────────────────────────────────────────
+  mongo:
+    image: mongo:7.0
+    container_name: etcs_mongo
+    restart: unless-stopped
+    networks: [etcs]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: emergency_platform
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.runCommand({ ping: 1 })", "--quiet"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: etcs_redis
+    restart: unless-stopped
+    networks: [etcs]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ── Backend API ────────────────────────────────────────────────────────────
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: etcs_server
+    restart: unless-stopped
+    networks: [etcs]
+    ports:
+      - "4000:4000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      MONGO_URI: mongodb://mongo:27017/emergency_platform
+      REDIS_URL: redis://redis:6379
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001
+      SOCKET_CORS_ORIGIN: http://localhost:3000
+      YOLO_SIDECAR_URL: http://yolo:8001
+      # Override these in .env or docker-compose.override.yml:
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY}
+      CLOUD_STORAGE_BUCKET: ${CLOUD_STORAGE_BUCKET:-etcs-media}
+      CLOUD_ACCESS_KEY: ${CLOUD_ACCESS_KEY:-}
+      CLOUD_SECRET_KEY: ${CLOUD_SECRET_KEY:-}
+      CLOUD_PUBLIC_BASE_URL: ${CLOUD_PUBLIC_BASE_URL:-http://localhost:4000/uploads}
+      SIMULATION_ENABLED: "true"
+      YOLO_ENABLED: "true"
+      YOLO_WEBHOOK_SECRET: ${YOLO_WEBHOOK_SECRET:-}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ── Main dashboard (client) ────────────────────────────────────────────────
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:4000
+        VITE_SOCKET_URL: http://localhost:4000
+        VITE_GOOGLE_MAPS_KEY: ${VITE_GOOGLE_MAPS_KEY:-}
+    container_name: etcs_client
+    restart: unless-stopped
+    networks: [etcs]
+    ports:
+      - "3000:80"
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # ── Operator portal ────────────────────────────────────────────────────────
+  operator:
+    build:
+      context: ./operator-portal
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:4000
+        VITE_SOCKET_URL: http://localhost:4000
+        VITE_GOOGLE_MAPS_KEY: ${VITE_GOOGLE_MAPS_KEY:-}
+    container_name: etcs_operator
+    restart: unless-stopped
+    networks: [etcs]
+    ports:
+      - "3001:80"
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # ── YOLO service ───────────────────────────────────────────────────────────
+  yolo:
+    build:
+      context: ./yolo-service
+      dockerfile: Dockerfile
+    container_name: etcs_yolo
+    restart: unless-stopped
+    networks: [etcs]
+    ports:
+      - "8001:8001"
+    volumes:
+      - yolo_weights:/app/weights
+      - yolo_outputs:/app/outputs
+    environment:
+      APP_ENV: production
+      BACKEND_API_URL: http://server:4000
+      BACKEND_YOLO_WEBHOOK_SECRET: ${YOLO_WEBHOOK_SECRET:-}
+      CONFIDENCE_THRESHOLD: "0.35"
+      ALLOWED_ORIGINS: http://server:4000

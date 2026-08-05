@@ -1,0 +1,43 @@
+version: '3.9'
+
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+# This file overrides production settings for local development.
+
+services:
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile.dev
+    environment:
+      NODE_ENV: development
+      SIMULATION_ENABLED: "true"
+      LOG_LEVEL: debug
+    volumes:
+      - ./server/src:/app/src:ro
+    command: npm run dev
+
+  client:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_API_URL: http://localhost:4000
+      VITE_SOCKET_URL: http://localhost:4000
+
+  operator:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./operator-portal:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0
+    ports:
+      - "3001:3001"
+    environment:
+      VITE_API_URL: http://localhost:4000
+      VITE_SOCKET_URL: http://localhost:4000
